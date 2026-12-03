@@ -2,16 +2,22 @@
 #
 # Un profil par bloc : on ne lance que ce dont la séance a besoin.
 #   docker compose --profile socle up -d      # S2 : Jupyter (Python, pandas, PySpark)
-#   docker compose --profile hadoop up -d     # S3 et S4 : cluster Hadoop
-#   docker compose --profile hadoop down      # arrête ET efface le cluster
-#   docker compose --profile spark up -d      # S5 : Spark (master, 2 workers, Jupyter)
-#   docker compose --profile hadoop --profile spark up -d   # S5 avec HDFS
+#   docker compose --profile hadoop up -d     # S3 et S4 : HDFS + YARN (cluster Hadoop)
+#   docker compose --profile spark up -d      # S5 : Spark ET ses machines de stockage (HDFS)
+#   docker compose --profile socle --profile hadoop stop   # libérer la mémoire et le port 8888
+#
+# Le profil spark contient les machines de stockage du cluster : le NameNode et les quatre
+# DataNodes sont dans les deux profils (hadoop et spark). En S5, Spark lit et écrit donc
+# HDFS, comme le job MapReduce de S4 : hdfs://namenode:8020/qissaria/... Le master et les
+# workers Spark ne calculent que ; les données vivent sur les DataNodes.
+# Le service hdfs-donnees charge une fois les fichiers du TP dans HDFS (échantillon et
+# clickstream d'août) ; il ne recharge rien si HDFS les a déjà.
 #
 # Images : à télécharger une fois (ou à charger depuis la clé USB, voir README).
 
 name: bigdata-nosql
 
-# Les 7 machines Hadoop partent de la même image : la ligne command donne son rôle
+# Les machines Hadoop partent de la même image : la ligne command donne son rôle
 # à chacune, et hadoop/hadoop.env ses réglages (recopiés en XML au démarrage).
 x-hadoop: &hadoop
   image: apache/hadoop:3.5.0          # image officielle, amd64 seulement (émulée sur ARM)
@@ -19,7 +25,7 @@ x-hadoop: &hadoop
   profiles: ["hadoop"]
   networks: [cluster]
 
-# Les 4 machines Spark (S5) partent de l'image du Jupyter, à une date fixée.
+# Les machines Spark (S5) partent de l'image du Jupyter, à une date fixée.
 x-spark: &spark
   image: quay.io/jupyter/pyspark-notebook:2026-10-19
   profiles: ["spark"]
@@ -27,9 +33,6 @@ x-spark: &spark
   environment:
     PYSPARK_PYTHON: python3
     SPARK_DAEMON_MEMORY: 256m
-  volumes:
-    - ./:/home/jovyan/work:ro         # les workers lisent data/ sans pouvoir l'écrire...
-    - ./sorties:/home/jovyan/work/sorties   # ... mais écrivent les résultats (Parquet) ici
 
 services:
 
@@ -47,21 +50,28 @@ services:
     networks: [cluster]
 
   # ---------------------------------------------------------------- hadoop
+  # Le NameNode et les DataNodes servent aussi en S5 : ce sont les machines de stockage
+  # du profil spark. Le ResourceManager et le NodeManager restent réservés à S3 et S4.
   namenode:
     <<: *hadoop
+    profiles: ["hadoop", "spark"]     # machine de stockage : aussi dans le profil spark
     hostname: namenode                # son nom sur le réseau : hdfs://namenode dans hadoop.env
     command: ["hdfs", "namenode"]     # son rôle : lancer le démon NameNode
     ports:
       - "9870:9870"                   # interface web HDFS : http://localhost:9870
     environment:
       ENSURE_NAMENODE_DIR: "/tmp/hadoop-hadoop/dfs/name"   # formatage au premier démarrage
+      HDFS_NAMENODE_OPTS: "-Xmx512m"  # le NameNode ne garde que les métadonnées en mémoire
     volumes:
       - ./data:/data                  # fichiers locaux à charger dans HDFS
       - ./tp:/tp                      # scripts des TP (mappers, reducers)
 
   datanode:
     <<: *hadoop
+    profiles: ["hadoop", "spark"]     # les disques de HDFS : aussi dans le profil spark
     command: ["hdfs", "datanode"]     # son rôle : lancer un démon DataNode
+    environment:
+      HDFS_DATANODE_OPTS: "-Xmx256m"  # les blocs sont écrits sur le disque, pas gardés en mémoire
     deploy:
       replicas: 4                     # 4 DataNodes pour une réplication x3
 
@@ -76,10 +86,26 @@ services:
     <<: *hadoop
     command: ["yarn", "nodemanager"]  # son rôle : lancer un NodeManager
 
+  # Charge les données du TP dans HDFS, une seule fois (profil spark seulement).
+  # Il attend le NameNode et au moins un DataNode, dépose l'échantillon et le
+  # clickstream d'août s'ils manquent, puis s'arrête. Voir hadoop/charger_donnees.sh.
+  hdfs-donnees:
+    image: apache/hadoop:3.5.0
+    env_file: ./hadoop/hadoop.env
+    profiles: ["spark"]
+    hostname: hdfs-donnees
+    networks: [cluster]
+    depends_on: [namenode, datanode]
+    volumes:
+      - ./data:/data:ro               # les fichiers du dépôt, en lecture seule
+      - ./hadoop/charger_donnees.sh:/charger_donnees.sh:ro
+    command: ["bash", "/charger_donnees.sh"]
+    restart: "no"
+
   # ---------------------------------------------------------------- spark (S5)
   # Un master, deux workers (2 cœurs, 1 Go chacun) et un Jupyter qui joue le rôle du driver.
   # Même image partout : le Python du driver et celui des executors doivent être identiques.
-  # Le dépôt est monté dans les quatre conteneurs : chaque executor lit lui-même data/.
+  # Les données ne sont plus dans un dossier partagé : les executors les lisent dans HDFS.
   spark-master:
     <<: *spark
     hostname: spark-master
@@ -118,6 +144,8 @@ services:
       PYSPARK_PYTHON: python3
       PYTHONPATH: /usr/local/spark/python:/usr/local/spark/python/lib/py4j-0.10.9.9-src.zip
       # La connexion au cluster : le code des notebooks n'a pas à la connaître.
+      # fs.defaultFS = HDFS : « hdfs:///qissaria/... » et « /qissaria/... » désignent HDFS,
+      # mais le cours écrit l'URI complète hdfs://namenode:8020/... pour rester explicite.
       PYSPARK_SUBMIT_ARGS: >-
         --master spark://spark-master:7077
         --conf spark.driver.host=jupyter-spark
@@ -125,11 +153,15 @@ services:
         --conf spark.cores.max=4
         --conf spark.executor.cores=2
         --conf spark.executor.memory=768m
+        --conf spark.hadoop.fs.defaultFS=hdfs://namenode:8020
         --driver-memory 768m
         pyspark-shell
     volumes:
-      - ./:/home/jovyan/work          # le notebook peut écrire (résultats, Parquet)
-    depends_on: [spark-master]
+      - ./:/home/jovyan/work          # le notebook, et les fichiers source que hdfs-donnees copie dans HDFS
+    depends_on:
+      - spark-master
+      - namenode
+      - datanode
     mem_limit: 2g
 
 networks:

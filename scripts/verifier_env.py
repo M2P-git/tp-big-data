@@ -3,7 +3,7 @@
 
     python scripts/verifier_env.py             # avant de démarrer quoi que ce soit
     python scripts/verifier_env.py --cluster   # quand le profil hadoop tourne
-    python scripts/verifier_env.py --spark     # quand le profil spark tourne (S5)
+    python scripts/verifier_env.py --spark     # quand le profil spark tourne (S5 : Spark et HDFS)
 
 Chaque ligne affiche OK, ATTENTION ou ECHEC avec la marche à suivre.
 """
@@ -144,6 +144,7 @@ def etat_master() -> dict | None:
 
 
 def verifier_spark() -> None:
+    """Profil spark : Spark ET les machines de stockage HDFS (S5 lit HDFS)."""
     etat = etat_master()
     if etat is None:
         dire("ECHEC", "le master Spark ne répond pas sur http://localhost:8080",
@@ -158,10 +159,33 @@ def verifier_spark() -> None:
                            "import pyspark; print(pyspark.__version__)"], delai=60)
     dire("OK" if code == 0 else "ECHEC", f"Jupyter (driver) : PySpark {sortie if code == 0 else 'absent'}",
          "docker compose --profile spark up -d ; sinon docker compose logs jupyter-spark")
-    for nom in ["data/echantillon/clickstream_petit.csv", "data/clickstream_aout.csv"]:
-        present = (RACINE / nom).exists()
-        dire("OK" if present else "ATTENTION", f"{nom} {'présent' if present else 'absent'}",
-             "git pull pour le petit fichier ; clé USB ou scripts/generer_clickstream.py pour celui d'août")
+
+    # HDFS : le profil spark contient le NameNode et les DataNodes (mêmes machines qu'en S3).
+    code, sortie = lancer(["docker", "compose", "exec", "-T", "namenode",
+                           "hdfs", "dfsadmin", "-report"], delai=90)
+    if code != 0:
+        dire("ECHEC", "le NameNode de HDFS ne répond pas",
+             "docker compose --profile spark up -d, puis attendre 30 s ; sinon docker compose logs namenode")
+    else:
+        trouve = re.search(r"Live datanodes \((\d+)\)", sortie)
+        n = int(trouve.group(1)) if trouve else 0
+        dire("OK" if n >= 1 else "ECHEC", f"HDFS : {n} DataNode(s) vivant(s)",
+             "attendre 30 s puis relancer ; sinon docker compose logs datanode")
+        for nom in ["/qissaria/echantillon/clickstream_petit.csv",
+                    "/qissaria/clickstream/clickstream_aout.csv"]:
+            code, _ = lancer(["docker", "compose", "exec", "-T", "namenode",
+                              "hdfs", "dfs", "-test", "-e", nom], delai=60)
+            etiquette = nom.rsplit("/", 1)[-1]
+            dire("OK" if code == 0 else "ATTENTION",
+                 f"{etiquette} {'dans HDFS' if code == 0 else 'absent de HDFS'}",
+                 "le service hdfs-donnees charge les données au démarrage : "
+                 "docker compose logs hdfs-donnees, puis docker compose restart hdfs-donnees")
+
+    # Le fichier source reste sur le disque : c'est lui que hdfs-donnees copie dans HDFS.
+    present = (RACINE / "data" / "clickstream_aout.csv").exists()
+    dire("OK" if present else "ATTENTION",
+         f"data/clickstream_aout.csv {'présent' if present else 'absent'} (source du chargement dans HDFS)",
+         "clé USB ou scripts/generer_clickstream.py pour celui d'août")
 
 
 def main() -> int:

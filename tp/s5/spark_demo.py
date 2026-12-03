@@ -1,13 +1,21 @@
 """Démonstrations de la séance S5 (Spark et PySpark), mêmes programmes que les notebooks des étudiants.
 
-Le profil spark doit tourner (docker compose --profile spark up -d). Depuis la racine du dépôt :
+Le profil spark du dépôt des TP doit tourner (docker compose --profile spark up -d) : il contient
+Spark ET les machines de stockage HDFS, et le service hdfs-donnees y a chargé le clickstream.
+Depuis la racine du dépôt :
     docker compose exec jupyter-spark python work/tp/s5/spark_demo.py verifier
-    docker compose exec jupyter-spark python work/tp/s5/spark_demo.py duel --entree hdfs://namenode:8020/qissaria/clickstream/clickstream_aout.csv
-Sur une seule machine (image pyspark-notebook seule, ou PySpark + Java installés), depuis la racine du dépôt :
-    DEPOT_TP=. python spark_demo.py tout --local
+    docker compose exec jupyter-spark python work/tp/s5/spark_demo.py duel
+    docker compose exec jupyter-spark python work/tp/s5/spark_demo.py parquet
+Les modes sont ceux du notebook (verifier, lire, rdd, duel, parquet, taches, cache, fenetre...).
 
-La connexion au cluster ne figure pas dans le code : le conteneur jupyter-spark la fournit par la variable
-PYSPARK_SUBMIT_ARGS (master, adresse du driver, cœurs). Sans elle, Spark démarre en local.
+Par défaut, toutes les données sont lues dans HDFS (hdfs://namenode:8020/qissaria/...) et le
+Parquet y est écrit, en 3 copies. --entree accepte une autre URI. Sur une seule machine (image
+pyspark-notebook seule, ou PySpark + Java installés), depuis la racine du dépôt :
+    DEPOT_TP=. python spark_demo.py tout --local          (fichiers de data/ et sorties/)
+
+La connexion au cluster ne figure pas dans le code : le conteneur jupyter-spark la fournit par la
+variable PYSPARK_SUBMIT_ARGS (master, adresse du driver, cœurs, fs.defaultFS). Sans elle, Spark
+démarre en local.
 """
 import argparse
 import json
@@ -17,14 +25,30 @@ import time
 import urllib.request
 from pathlib import Path
 
-# Le dépôt des TP est monté en /home/jovyan/work dans les quatre conteneurs Spark.
+# Les données du TP sont dans HDFS : le profil spark contient le NameNode et les DataNodes.
+HDFS = "hdfs://namenode:8020"
+QISSARIA = f"{HDFS}/qissaria"
+PETIT_CSV = f"{QISSARIA}/echantillon/clickstream_petit.csv"
+AOUT_CSV = f"{QISSARIA}/clickstream/clickstream_aout.csv"
+ECHANTILLON = f"{QISSARIA}/echantillon"
+PARQUET = f"{QISSARIA}/parquet/clickstream_aout"
+# Le dépôt, monté en /home/jovyan/work dans jupyter-spark : le code et les fichiers sources
+# du chargement dans HDFS. --local lit ces fichiers directement, sans HDFS.
 DEPOT = Path(os.environ.get("DEPOT_TP", "/home/jovyan/work")).resolve()
-PETIT_CSV = (DEPOT / "data" / "echantillon" / "clickstream_petit.csv").as_uri()
-AOUT_CSV = (DEPOT / "data" / "clickstream_aout.csv").as_uri()
-AOUT_HDFS = "hdfs://namenode:8020/qissaria/clickstream/clickstream_aout.csv"
-ECHANTILLON = (DEPOT / "data" / "echantillon").as_uri()
-PARQUET = (DEPOT / "sorties" / "clickstream_aout_parquet").as_uri()
-PARQUET_HDFS = "hdfs://namenode:8020/qissaria/parquet/clickstream_aout"
+PETIT_LOCAL = (DEPOT / "data" / "echantillon" / "clickstream_petit.csv").as_uri()
+AOUT_LOCAL = (DEPOT / "data" / "clickstream_aout.csv").as_uri()
+ECHANTILLON_LOCAL = (DEPOT / "data" / "echantillon").as_uri()
+PARQUET_LOCAL = (DEPOT / "sorties" / "clickstream_aout_parquet").as_uri()
+
+
+def dossier_echantillon(chemin):
+    """Les petits fichiers (catalogues, rayons) du même système que l'entrée choisie."""
+    return ECHANTILLON if chemin.startswith("hdfs:") else ECHANTILLON_LOCAL
+
+
+def sortie_parquet(chemin):
+    """Le Parquet écrit par la partie 3 : HDFS par défaut, sorties/ en mode local."""
+    return PARQUET if chemin.startswith("hdfs:") else PARQUET_LOCAL
 
 
 def creer_session(nom="Qissaria-S5", local=False):
@@ -88,6 +112,33 @@ def executors(spark):
         print(f"{role} : {etat['hostPort']:<24} coeurs={etat['totalCores']}  tâches={etat['totalTasks']}")
 
 
+def hdfs_info(spark, chemin):
+    """Le système de fichiers Hadoop vu par Spark : le fichier existe-t-il ? en combien de blocs ?"""
+    jvm = spark._jvm
+    chemin_java = jvm.org.apache.hadoop.fs.Path(chemin)
+    systeme = chemin_java.getFileSystem(spark._jsc.hadoopConfiguration())
+    if not systeme.exists(chemin_java):
+        return False, 0, 0
+    taille = systeme.getFileStatus(chemin_java).getLen()
+    bloc = systeme.getDefaultBlockSize(chemin_java)
+    return True, taille, max(1, -(-taille // bloc))   # division entière arrondie au-dessus
+
+
+def etat_donnees(spark, entree):
+    """Les chemins de la séance, lus à travers le client Hadoop de Spark."""
+    from pyspark.sql import functions as F
+    print("HDFS (fs.defaultFS) :", spark._jsc.hadoopConfiguration().get("fs.defaultFS"))
+    for etiquette, chemin in (("échantillon", PETIT_CSV), ("clickstream d'août", AOUT_CSV)):
+        present, taille, blocs = hdfs_info(spark, chemin)
+        if present:
+            print(f"{etiquette:20}: {chemin} ({taille / 1e6:.0f} Mo, {blocs} bloc(s))")
+        else:
+            print(f"{etiquette:20}: ABSENT ({chemin}) — lancer le service hdfs-donnees ?")
+    if entree.startswith("hdfs:"):
+        df = lire(spark, entree)
+        print("Partitions de lecture  :", df.rdd.getNumPartitions(), "= blocs HDFS de l'entrée")
+
+
 def stages(spark, depuis):
     """Les stages terminés des jobs numérotés à partir de depuis : tâches, lecture, shuffle (API de l'interface 4040)."""
     sc = spark.sparkContext
@@ -123,6 +174,8 @@ def demontrer(spark, mode, chemin):
         print("Interface     : http://localhost:4040")
         print("Parallélisme  :", sc.defaultParallelism, "coeurs disponibles")
         executors(spark)
+    if mode in ("verifier", "tout", "hdfs"):
+        etat_donnees(spark, chemin)
     if mode in ("verifier", "lire", "tout"):
         df = lire(spark, chemin)
         df.printSchema()
@@ -223,9 +276,10 @@ def demontrer(spark, mode, chemin):
             WHERE event_type = 'cart' AND brand IS NOT NULL
             GROUP BY brand HAVING COUNT(*) >= 2 ORDER BY brand""").show()
     if mode in ("jointure", "tout"):
+        petits = dossier_echantillon(chemin)
         ev = enrichir(lire(spark, chemin))
-        cat = spark.read.option("header", True).csv(ECHANTILLON + "/catalogue_petit.csv")
-        dbl = spark.read.option("header", True).csv(ECHANTILLON + "/catalogue_doublon.csv")
+        cat = spark.read.option("header", True).csv(petits + "/catalogue_petit.csv")
+        dbl = spark.read.option("header", True).csv(petits + "/catalogue_doublon.csv")
         print("Lignes : interne", ev.join(cat, "product_id").count(), "| gauche", ev.join(cat, "product_id", "left").count(),
               "| gauche avec le catalogue en double", ev.join(dbl, "product_id", "left").count())
         (ev.join(dbl, "product_id", "left").filter(F.col("event_type") == "purchase")
@@ -233,7 +287,7 @@ def demontrer(spark, mode, chemin):
         print("Clés en double dans le catalogue :")
         dbl.groupBy("product_id").count().filter("count > 1").show()
     if mode == "rapport":
-        rayons = spark.read.option("header", True).csv(ECHANTILLON + "/rayons.csv")
+        rayons = spark.read.option("header", True).csv(dossier_echantillon(chemin) + "/rayons.csv")
         rapport = (enrichir(lire(spark, chemin)).filter(F.col("event_type") == "purchase")
                    .join(rayons, "rayon", "left").groupBy("rayon", "libelle", "responsable")
                    .agg(F.round(F.sum("prix")).cast("long").alias("chiffre"),
@@ -245,13 +299,21 @@ def demontrer(spark, mode, chemin):
                 print("  ", ligne.strip(" +-:*").split(", [plan_id")[0])
         chrono("Rapport par rayon", rapport, 12)
     if mode == "parquet":
-        sortie = PARQUET_HDFS if chemin.startswith("hdfs:") else PARQUET
+        sortie = sortie_parquet(chemin)
         ev = enrichir(lire(spark, chemin))
         debut = time.perf_counter()
         (ev.select("event_time", "event_type", "product_id", "brand", "prix", "user_id", "rayon", "jour")
            .repartition("jour").write.mode("overwrite").partitionBy("jour").parquet(sortie))
         print(f"Écriture de {sortie} : {time.perf_counter() - debut:.0f} s")
+        jvm = spark._jvm
+        dossier = jvm.org.apache.hadoop.fs.Path(sortie)
+        systeme = dossier.getFileSystem(spark._jsc.hadoopConfiguration())
+        if systeme.exists(dossier):
+            resume = systeme.getContentSummary(dossier)
+            print(f"Parquet écrit : {resume.getLength() / 1e6:.0f} Mo de données, "
+                  f"{resume.getSpaceConsumed() / 1e6:.0f} Mo sur les disques de HDFS (3 copies)")
         pq = spark.read.parquet(sortie)
+        print("Jours :", pq.select("jour").distinct().count())
         le_15 = (pq.filter(F.col("jour") == "2026-08-15").filter(F.col("event_type") == "purchase")
                    .groupBy("rayon").agg(F.round(F.sum("prix")).cast("long").alias("chiffre")).orderBy(F.desc("chiffre")))
         plan = le_15._jdf.queryExecution().executedPlan().toString()
@@ -280,7 +342,7 @@ def demontrer(spark, mode, chemin):
         print("Niveau de stockage :", achats.storageLevel)
         achats.unpersist(blocking=True)
     if mode == "aqe":
-        pq = spark.read.parquet(PARQUET_HDFS if chemin.startswith("hdfs:") else PARQUET)
+        pq = spark.read.parquet(sortie_parquet(chemin))
         spark.conf.set("spark.sql.shuffle.partitions", "200")
         for aqe in ("false", "true"):
             spark.conf.set("spark.sql.adaptive.enabled", aqe)
@@ -291,7 +353,7 @@ def demontrer(spark, mode, chemin):
             stages(spark, depuis)
     if mode == "fenetre":
         from pyspark.sql import Window
-        pq = spark.read.parquet(PARQUET_HDFS if chemin.startswith("hdfs:") else PARQUET)
+        pq = spark.read.parquet(sortie_parquet(chemin))
         w = Window.partitionBy("rayon").orderBy(F.desc("achats"), "product_id")
         top3 = (pq.filter((F.col("event_type") == "purchase") & F.col("rayon").isNotNull())
                   .groupBy("rayon", "product_id", "brand").agg(F.count("*").alias("achats"))
@@ -305,13 +367,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mode", choices=["verifier", "lire", "rdd", "paresseux", "plan", "interface",
                                          "colonnes", "agreger", "duel", "cinq", "sql", "jointure",
-                                         "rapport", "parquet", "taches", "cache", "aqe", "fenetre", "tout"])
-    parser.add_argument("--entree", help="URI d'un CSV visible depuis tous les executors")
-    parser.add_argument("--local", action="store_true", help="une machine, deux threads de travail")
+                                         "rapport", "parquet", "taches", "cache", "aqe", "fenetre", "hdfs", "tout"])
+    parser.add_argument("--entree", help="URI d'un CSV : par défaut celui de HDFS, hdfs://namenode:8020/qissaria/...")
+    parser.add_argument("--local", action="store_true", help="une machine, deux threads, fichiers de data/")
     parser.add_argument("--attendre", type=int, default=0,
                         help="secondes pour consulter l'interface 4040 avant de fermer la session")
     args = parser.parse_args()
-    par_defaut = AOUT_CSV if args.mode in ("duel", "cinq", "rapport", "parquet", "taches", "cache", "aqe", "fenetre") else PETIT_CSV
+    gros = args.mode in ("duel", "cinq", "rapport", "parquet", "taches", "cache", "aqe", "fenetre")
+    if args.local:
+        par_defaut = AOUT_LOCAL if gros else PETIT_LOCAL
+    else:
+        par_defaut = AOUT_CSV if gros else PETIT_CSV
     spark = creer_session(local=args.local)
     try:
         demontrer(spark, args.mode, args.entree or par_defaut)
