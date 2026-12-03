@@ -36,6 +36,9 @@ Ce que vous devez voir, une fois le chargement terminé :
 [OK       ] Jupyter (driver) : PySpark 4.2.0
 [OK       ] HDFS : 4 DataNode(s) vivant(s)
 [OK       ] clickstream_petit.csv dans HDFS
+[OK       ] catalogue_petit.csv dans HDFS
+[OK       ] catalogue_doublon.csv dans HDFS
+[OK       ] rayons.csv dans HDFS
 [OK       ] clickstream_aout.csv dans HDFS
 [OK       ] data/clickstream_aout.csv présent (source du chargement dans HDFS)
 ```
