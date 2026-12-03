@@ -169,9 +169,14 @@ def verifier_spark() -> None:
     else:
         trouve = re.search(r"Live datanodes \((\d+)\)", sortie)
         n = int(trouve.group(1)) if trouve else 0
-        dire("OK" if n >= 1 else "ECHEC", f"HDFS : {n} DataNode(s) vivant(s)",
-             "attendre 30 s puis relancer ; sinon docker compose logs datanode")
+        etat = "OK" if n >= 3 else ("ATTENTION" if n >= 1 else "ECHEC")
+        dire(etat, f"HDFS : {n} DataNode(s) vivant(s)",
+             "attendre 30 s puis relancer ; sinon docker compose logs datanode "
+             "(3 DataNodes au moins : c'est la réplication des données)")
         for nom in ["/qissaria/echantillon/clickstream_petit.csv",
+                    "/qissaria/echantillon/catalogue_petit.csv",
+                    "/qissaria/echantillon/catalogue_doublon.csv",
+                    "/qissaria/echantillon/rayons.csv",
                     "/qissaria/clickstream/clickstream_aout.csv"]:
             code, _ = lancer(["docker", "compose", "exec", "-T", "namenode",
                               "hdfs", "dfs", "-test", "-e", nom], delai=60)

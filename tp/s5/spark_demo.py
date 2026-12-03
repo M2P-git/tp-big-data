@@ -11,7 +11,7 @@ Les modes sont ceux du notebook (verifier, lire, rdd, duel, parquet, taches, cac
 Par défaut, toutes les données sont lues dans HDFS (hdfs://namenode:8020/qissaria/...) et le
 Parquet y est écrit, en 3 copies. --entree accepte une autre URI. Sur une seule machine (image
 pyspark-notebook seule, ou PySpark + Java installés), depuis la racine du dépôt :
-    DEPOT_TP=. python spark_demo.py tout --local          (fichiers de data/ et sorties/)
+    DEPOT_TP=. python tp/s5/spark_demo.py tout --local     (fichiers de data/ et sorties/)
 
 La connexion au cluster ne figure pas dans le code : le conteneur jupyter-spark la fournit par la
 variable PYSPARK_SUBMIT_ARGS (master, adresse du driver, cœurs, fs.defaultFS). Sans elle, Spark

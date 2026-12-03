@@ -4,7 +4,7 @@
 #   docker compose --profile socle up -d      # S2 : Jupyter (Python, pandas, PySpark)
 #   docker compose --profile hadoop up -d     # S3 et S4 : HDFS + YARN (cluster Hadoop)
 #   docker compose --profile spark up -d      # S5 : Spark ET ses machines de stockage (HDFS)
-#   docker compose --profile socle --profile hadoop stop   # libérer la mémoire et le port 8888
+#   docker compose --profile socle --profile hadoop --profile spark stop   # tout arrêter, libérer 8888
 #
 # Le profil spark contient les machines de stockage du cluster : le NameNode et les quatre
 # DataNodes sont dans les deux profils (hadoop et spark). En S5, Spark lit et écrit donc
@@ -100,6 +100,7 @@ services:
       - ./data:/data:ro               # les fichiers du dépôt, en lecture seule
       - ./hadoop/charger_donnees.sh:/charger_donnees.sh:ro
     command: ["bash", "/charger_donnees.sh"]
+    mem_limit: 768m                   # client Hadoop : il copie les fichiers puis s'arrête
     restart: "no"
 
   # ---------------------------------------------------------------- spark (S5)

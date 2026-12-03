@@ -32,7 +32,7 @@ Le dossier [`projet-efm`](projet-efm) contient les dix sujets du projet, leurs f
 ## Prérequis
 
 - Docker Desktop récent (Windows, macOS ou Linux). Processeur x86 de préférence : sur ARM, le cluster Hadoop tourne en émulation (lent, voir « Images utilisées »).
-- 8 Go de RAM (on ne lance qu'un profil à la fois ; en S5, HDFS et Spark tournent ensemble : compter 6 Go pour Docker) et 15 Go de disque libre (20 Go pour S5, qui garde le clickstream dans HDFS).
+- 8 Go de RAM (on ne lance qu'un profil à la fois ; en S5, HDFS et Spark tournent ensemble : compter 7 Go pour Docker si possible, 6 Go minimum) et 25 Go de disque libre (images, clickstream et ses 3 copies dans HDFS).
 - Python 3.9 ou plus sur la machine, pour les scripts de vérification et de génération.
 - Git.
 

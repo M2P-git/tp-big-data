@@ -40,9 +40,11 @@ Ce que vous devez voir, une fois le chargement terminé :
 [OK       ] data/clickstream_aout.csv présent (source du chargement dans HDFS)
 ```
 
-Le premier chargement du clickstream (1,4 Go) prend une à deux minutes ; `docker compose logs -f hdfs-donnees` montre où il en est. Vous pouvez commencer le notebook avec l'échantillon (partie 1) pendant ce temps.
+Le premier chargement du clickstream (1,5 Go, 1,4 Gio) prend une à deux minutes ; `docker compose logs -f hdfs-donnees` montre où il en est. Vous pouvez commencer le notebook avec l'échantillon (partie 1) pendant ce temps.
 
-Le profil lance dix conteneurs (HDFS et Spark ensemble) : donnez au moins 6 Go à Docker et fermez les onglets inutiles du navigateur pendant les calculs.
+La première fois, Docker peut recréer les conteneurs HDFS (leur configuration a changé depuis S4) : c'est normal, le cluster repart à neuf et `hdfs-donnees` y recharge les données du TP. Les anciennes sorties MapReduce de S4, si vous les aviez laissées dans HDFS, sont alors perdues.
+
+Le profil lance dix conteneurs (HDFS et Spark ensemble) : donnez 7 Go à Docker si possible (6 Go minimum) et fermez les onglets inutiles du navigateur pendant les calculs.
 
 Ouvrez ensuite <http://localhost:8888>, puis `tp/s5/spark_s5.ipynb`.
 
@@ -85,7 +87,7 @@ docker compose exec namenode hdfs dfs -du -h /qissaria/clickstream
 docker compose exec namenode hdfs fsck /qissaria/clickstream/clickstream_aout.csv -files -blocks -locations
 ```
 
-`-du` affiche deux tailles : les données (1,4 Go) et la place occupée par les 3 copies (4,2 Go). `fsck` montre les 12 blocs et les DataNodes qui en gardent une copie : c'est exactement ce que lit Spark.
+`-du` affiche deux tailles : les données (1.4 G) et la place occupée par les 3 copies (4.2 G), en unités binaires (Gio). `fsck` montre les 12 blocs et les DataNodes qui en gardent une copie : c'est exactement ce que lit Spark.
 
 Les résultats écrits par Spark (le Parquet de la partie 3) vont dans **HDFS**, sous `/qissaria/parquet/clickstream_aout`, eux aussi en 3 copies.
 
@@ -96,11 +98,11 @@ Les résultats écrits par Spark (le Parquet de la partie 3) vont dans **HDFS**,
 | Lecture du petit journal (HDFS) | 9 colonnes `string`, 18 lignes, une marque `NULL` ; 1 bloc HDFS, 3 copies |
 | RDD et DataFrame | `cart` 3, `purchase` 6, `view` 9 dans les deux cas |
 | Compteur de jobs | 1, 1, 1, 1, 2, 3 |
-| Plan | `FileScan csv [event_type,brand]`, `partial_count`, `Exchange hashpartitioning(brand, 4)`, `count` |
+| Plan | `FileScan csv [event_type,brand]` (avec `Location: ... hdfs://namenode:8020/qissaria/...`), `partial_count`, `Exchange hashpartitioning(brand, 4)`, `count` |
 | Mois d'août (HDFS) | 12 partitions = 12 blocs ; view 10 280 795, cart 514 288, purchase 178 620 ; novatek 10 080 achats, comme en S4 |
 | SQL | les mêmes comptes qu'en DataFrame ; `exceptAll` : `0 0` |
 | Jointures | interne 17, gauche 18 ; avec le catalogue en double : 25 |
-| Parquet dans HDFS | 30 dossiers `jour=...`, environ 125 Mo de données, 375 Mo sur les disques (3 copies) ; le 15 août : 376 544 événements |
+| Parquet dans HDFS | 30 dossiers `jour=...`, 123 Mo de données, 369 Mo sur les disques (3 copies) ; le 15 août : 376 544 événements |
 
 ## Fin de séance
 
@@ -121,4 +123,4 @@ Le Parquet reste dans les conteneurs HDFS, comme le cluster de S3 restait jusqu'
 | `Path does not exist: hdfs://namenode:8020/qissaria/...` | HDFS n'est pas prêt, ou le chargement a échoué : `docker compose exec namenode hdfs dfs -ls /qissaria`, puis `docker compose logs hdfs-donnees` |
 | Le NameNode ne répond pas | attendre 30 s ; `docker compose logs namenode` ; un DataNode à 0 dans `dfsadmin -report` : `docker compose logs datanode` |
 | La cellule de la session ne rend pas la main | une autre application garde les 4 cœurs : `spark.stop()` dans l'autre notebook, ou redémarrer son noyau |
-| Un executor meurt (*ExecutorLostFailure*) | pas assez de mémoire pour Docker : fermer le navigateur, ne lancer qu'un profil (HDFS et Spark tiennent ensemble dans 6 Go, à condition de ne pas ouvrir cinquante onglets) |
+| Un executor meurt (*ExecutorLostFailure*) | pas assez de mémoire pour Docker : fermer le navigateur, ne lancer qu'un profil (HDFS et Spark tiennent ensemble dans 6 à 7 Go, à condition de ne pas ouvrir cinquante onglets) |
