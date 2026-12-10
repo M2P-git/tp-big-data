@@ -6,6 +6,8 @@ Toute la séance se fait dans un seul notebook, [`spark_s5.ipynb`](spark_s5.ipyn
 
 **Spark lit HDFS, comme MapReduce en S4.** Le profil `spark` contient les machines de stockage du cluster (un NameNode, quatre DataNodes), et le service `hdfs-donnees` y copie les données du TP au démarrage. Vous ne lisez plus un fichier du dossier du notebook : les URI sont `hdfs://namenode:8020/qissaria/...`.
 
+**Pour comprendre ce que fait Spark, sans cluster :** le dossier [`simulation_spark/`](simulation_spark/) contient un notebook guidé qui rejoue, sur les 20 lignes de la simulation MapReduce de S4, le parcours d'une requête : driver et executors, DataFrame et partitions, transformations et actions, plans, stages, tâches, shuffle, RDD et lignage, avec une animation par étape (lecture, pause, étape par étape). Il ne demande que Python (ou Docker).
+
 ## Avant la séance : les images
 
 Le profil `spark` utilise deux images : `apache/hadoop:3.5.0` (le NameNode et les DataNodes, déjà téléchargée pour S3) et `quay.io/jupyter/pyspark-notebook:2026-10-19` (environ 7 Go, la même que le cluster du projet EFM). Téléchargez-les chez vous, pas en classe :

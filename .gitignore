@@ -17,3 +17,4 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ipynb_checkpoints/
+tp/s5/simulation_spark/qissaria_20.csv

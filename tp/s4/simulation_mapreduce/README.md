@@ -16,7 +16,7 @@ Aucun cluster n'est nécessaire : la simulation n'utilise que Python.
 | --- | --- |
 | `simulation_mapreduce_guide.ipynb` | **version guidée** : pour chaque exercice, des questions de réflexion, puis la solution commentée dans un bloc replié à dérouler et à exécuter |
 | `simulation_mapreduce.ipynb` | **version à compléter** : les mêmes exercices, map et reduce à écrire soi-même |
-| `animations/` | une animation (GIF) par étape, affichée dans les notebooks |
+| `animations/scenes.js` | les animations, une par étape, lues par les notebooks : lecture, pause, étape précédente ou suivante, curseur, vitesse, « pause à chaque étape » |
 | `Dockerfile` | une image avec JupyterLab et les deux notebooks, pour tout lancer avec Docker |
 
 ## Lancer avec Docker
@@ -58,6 +58,7 @@ Le notebook fonctionne aussi dans le Jupyter du TP (`docker compose --profile so
 
 ## Comment travailler
 
+- Lancez chaque animation avec ▶ ; la case « pause à chaque étape » (cochée) l'arrête à la fin de chaque étape, le temps de lire la légende.
 - Exécutez les cellules **dans l'ordre**, de haut en bas (`Maj + Entrée`). La première cellule de code, repliée, contient le moteur de la simulation : il faut l'exécuter, la lire est facultatif.
 - La cellule de l'étape 1 crée le fichier `qissaria_20.csv` à côté du notebook.
 - Pour chaque exercice, répondez d'abord aux cinq questions : **clé** (par quoi je regroupe), **valeur** (ce dont reduce a besoin), **filtre** (quelles lignes je garde), **reduce** (somme, maximum, moyenne…), **format** du résultat.
