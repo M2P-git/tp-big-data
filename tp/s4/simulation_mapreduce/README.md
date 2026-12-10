@@ -6,8 +6,8 @@ Deux notebooks qui rejouent **à la main** ce que Hadoop fait sur un cluster, av
 
 1. un fichier de **20 lignes** du clickstream de Qissaria ;
 2. HDFS le découpe en **4 blocs** de 5 lignes, copiés sur **4 machines** (réplication 3) ;
-3. on écrit **deux fonctions**, `map` et `reduce` ;
-4. on regarde, machine par machine, chaque phase : **map**, **shuffle**, **reduce**, puis le **combiner** ;
+3. YARN lance le job : client, ResourceManager, ApplicationMaster, NodeManagers, conteneurs ;
+4. on écrit **deux fonctions**, `map` et `reduce`, puis on regarde, machine par machine, chaque phase : **map** (un appel par ligne), **partitionnement** sur le disque local, **shuffle** (chaque reducer télécharge sa partition), **reduce** (un appel par clé), le **combiner**, et ce que change **Hadoop Streaming** ;
 5. **10 exercices** sur les mêmes données, vérifiés automatiquement.
 
 Aucun cluster n'est nécessaire : la simulation n'utilise que Python.
@@ -16,6 +16,7 @@ Aucun cluster n'est nécessaire : la simulation n'utilise que Python.
 | --- | --- |
 | `simulation_mapreduce_guide.ipynb` | **version guidée** : pour chaque exercice, des questions de réflexion, puis la solution commentée dans un bloc replié à dérouler et à exécuter |
 | `simulation_mapreduce.ipynb` | **version à compléter** : les mêmes exercices, map et reduce à écrire soi-même |
+| `animations/` | une animation (GIF) par étape, affichée dans les notebooks |
 | `Dockerfile` | une image avec JupyterLab et les deux notebooks, pour tout lancer avec Docker |
 
 ## Lancer avec Docker
@@ -53,7 +54,7 @@ pip install jupyterlab
 jupyter lab simulation_mapreduce_guide.ipynb
 ```
 
-Le notebook fonctionne aussi dans le Jupyter du TP (`docker compose --profile socle up -d`), dans VS Code ou dans Google Colab.
+Le notebook fonctionne aussi dans le Jupyter du TP (`docker compose --profile socle up -d`), dans VS Code ou dans Google Colab. Gardez le dossier `animations/` à côté du notebook : sinon, les animations ne s'affichent pas (dans Colab, envoyez aussi ce dossier).
 
 ## Comment travailler
 

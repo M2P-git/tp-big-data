@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir "jupyterlab>=4,<5"
 
 WORKDIR /work
 COPY simulation_mapreduce.ipynb simulation_mapreduce_guide.ipynb /work/
+COPY animations/ /work/animations/
 
 EXPOSE 8888
 
