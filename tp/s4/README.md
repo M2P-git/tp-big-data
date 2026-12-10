@@ -11,6 +11,7 @@ Le jeu papier de S1 porte enfin son nom : **MapReduce**. On l'écrit en Python a
 | `mapper_marques.py` | émet `marque<TAB>1` pour chaque achat | oui |
 | `mapper_mots.py` | émet `mot<TAB>1` pour chaque mot des avis | oui (défi) |
 | `simuler_mapreduce.py` | rejoue un job phase par phase sur votre machine | non |
+| `simulation_mapreduce/` | notebook (avec Dockerfile et README) : 20 lignes, 4 blocs, 4 machines ; map, shuffle et reduce montrés machine par machine, puis 10 exercices map/reduce vérifiés automatiquement | oui (exercices) |
 | `test_s4.py` | vérifie vos scripts sur l'échantillon | non |
 
 Les transparents de la séance suivent les mêmes manipulations, numérotées en étapes : démarrage = étape 1, checkpoint 1 = étapes 2 et 3, checkpoint 2 = étapes 4 et 5, checkpoint 3 = étape 6, checkpoint 4 = étape 7.

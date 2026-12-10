@@ -8,6 +8,7 @@ data/*.parquet
 sorties/*
 !sorties/.gitkeep
 tp/**/sortie_*/
+tp/s4/simulation_mapreduce/qissaria_20.csv
 tp/**/*.aux
 tp/**/*.log
 
